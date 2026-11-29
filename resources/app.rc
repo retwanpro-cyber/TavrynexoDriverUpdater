@@ -1,1 +1,49 @@
+#include "resource.h"
+#include <windows.h>
 
+IDI_APPICON       ICON    "icons/app.ico"
+
+IDR_ICON_OVERVIEW RCDATA  "icons/overview.png"
+IDR_ICON_SCAN     RCDATA  "icons/scan.png"
+IDR_ICON_BACKUP   RCDATA  "icons/backup.png"
+IDR_ICON_RESTORE  RCDATA  "icons/restore.png"
+IDR_ICON_SETTINGS RCDATA  "icons/settings.png"
+IDR_ICON_DISPLAY  RCDATA  "icons/display.png"
+IDR_ICON_AUDIO    RCDATA  "icons/audio.png"
+IDR_ICON_NETWORK  RCDATA  "icons/network.png"
+IDR_ICON_USB      RCDATA  "icons/usb.png"
+IDR_ICON_STORAGE  RCDATA  "icons/storage.png"
+IDR_ICON_INPUT    RCDATA  "icons/input.png"
+IDR_ICON_CHIP     RCDATA  "icons/chip.png"
+IDR_ICON_OK       RCDATA  "icons/ok.png"
+IDR_ICON_WARN     RCDATA  "icons/warn.png"
+IDR_ICON_SHIELD   RCDATA  "icons/shield.png"
+IDR_ICON_LOGO     RCDATA  "icons/logo.png"
+
+VS_VERSION_INFO VERSIONINFO
+ FILEVERSION 1,0,0,0
+ PRODUCTVERSION 1,0,0,0
+ FILEFLAGSMASK 0x3fL
+ FILEFLAGS 0x0L
+ FILEOS 0x40004L
+ FILETYPE 0x1L
+ FILESUBTYPE 0x0L
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "CompanyName", "Tavrynexo"
+            VALUE "FileDescription", "Tavrynexo Driver Updater"
+            VALUE "FileVersion", "1.0.0.0"
+            VALUE "InternalName", "TavrynexoDriverUpdater"
+            VALUE "OriginalFilename", "TavrynexoDriverUpdater.exe"
+            VALUE "ProductName", "Tavrynexo Driver Updater"
+            VALUE "ProductVersion", "1.0.0.0"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END
