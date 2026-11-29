@@ -1,1 +1,19 @@
-
+{
+  "version": 1,
+  "updated": "2026-11-29",
+  "drivers": [
+    {
+      "id": "example-vendor-display-1.2.3",
+      "title": "Example Vendor Display Driver 1.2.3",
+      "vendor": "Example Vendor",
+      "class": "Display",
+      "version": "1.2.3.0",
+      "date": "2026-11-01",
+      "hardware_ids": ["PCI\\VEN_1234&DEV_ABCD", "PCI\\VEN_1234&DEV_ABC*"],
+      "url": "https://example.com/drivers/display-1.2.3.zip",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "type": "zip",
+      "size_mb": 120.5
+    }
+  ]
+}
