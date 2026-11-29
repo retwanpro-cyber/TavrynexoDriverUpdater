@@ -1,0 +1,14 @@
+#pragma once
+#include "common.h"
+#include "i18n.h"
+
+struct Settings {
+    Lang lang = Lang::English;
+    bool schedEnabled = false;
+    int schedFreq = 1;     // 0 = daily, 1 = weekly, 2 = monthly
+    int schedHour = 3;     // 0..23
+    std::wstring catalogUrl;   // optional HTTPS URL (or local path) of a driver catalog JSON; edited in settings.ini
+
+    void Load();
+    void Save() const;
+};
