@@ -4,6 +4,7 @@
 #include "scheduler.h"
 #include "util.h"
 #include "../resources/resource.h"
+#include <objbase.h>
 #include <dwmapi.h>
 #include <shellapi.h>
 #include <windowsx.h>
@@ -526,7 +527,13 @@ void MainWindow::OnClick(const Key& k) {
             if (k.id == Id::HourInc) settings_.schedHour = (settings_.schedHour + 1) % 24;
             settings_.Save();
             Settings copy = settings_;
-            std::thread([copy]() { ApplySchedule(copy); }).detach();
+            std::thread([copy]() {
+                // ApplySchedule() uses the Task Scheduler COM API and needs COM on the calling thread.
+                bool comOk = SUCCEEDED(CoInitializeEx(nullptr, COINIT_MULTITHREADED));
+                std::wstring err;
+                if (!ApplySchedule(copy, err)) util::Log(L"ApplySchedule failed: " + err);
+                if (comOk) CoUninitialize();
+            }).detach();
             break;
         }
         case Id::OpenWU:

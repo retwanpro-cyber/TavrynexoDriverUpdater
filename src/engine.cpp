@@ -244,9 +244,18 @@ void Engine::DoUpdate() {
     SetStatus(S::StBackup, 0.02f);
     std::vector<InstalledDriver> snapshot;
     EnsureSnapshot(snapshot);
-    BackupResult br = CreateDriverBackup(snapshot);
+    std::vector<std::wstring> mustCover;   // devices about to be updated: their current driver package MUST be exported
+    for (const auto& u : chosen)
+        for (const auto& inst : u.matchedInstanceIds) mustCover.push_back(inst);
+    BackupResult br = CreateDriverBackup(snapshot, mustCover, [this](float p) {
+        {
+            std::lock_guard<std::mutex> lk(state_.m);
+            state_.progress = 0.02f + 0.04f * p;   // backup occupies 0.02 .. 0.06 of the bar
+        }
+        Notify();
+    });
     if (!br.ok) {
-        AddHistory(L"INSTALL", L"-", L"-", L"FAILED: backup");
+        AddHistory(L"INSTALL", L"-", L"-", br.cancelled ? L"CANCELLED: backup" : L"FAILED: backup");
         SetMessage(i18n::Tr(S::ErrBackup), true);
         ReloadLists();
         Notify();
@@ -257,7 +266,7 @@ void Engine::DoUpdate() {
     // 2) mandatory restore point
     SetStatus(S::StRestorePoint, 0.06f);
     std::wstring rpErr;
-    if (!CreateRestorePoint(L"Tavrynexo Driver Updater", rpErr)) {
+    if (CreateRestorePoint(L"Tavrynexo Driver Updater", rpErr) != RestorePointResult::Ok) {
         AddHistory(L"INSTALL", L"-", L"-", L"FAILED: restore point");
         SetMessage(i18n::Tr(S::ErrRestorePoint), true);
         ReloadLists();
@@ -275,14 +284,16 @@ void Engine::DoUpdate() {
     const size_t n = chosen.size();
     for (size_t i = 0; i < n; ++i) {
         const AvailableUpdate& u = chosen[i];
-        auto stageCb = [&, i](IDriverSource::Stage st) {
+        auto stageCb = [&, i](const IDriverSource::Progress& pr) {
             float base = 0.1f + 0.75f * (float)i / (float)n;
             float span = 0.75f / (float)n;
-            bool dl = (st == IDriverSource::Stage::Downloading);
+            bool dl = (pr.stage == IDriverSource::Stage::Downloading);
+            float f = std::min(1.0f, std::max(0.0f, pr.fraction));
             {
                 std::lock_guard<std::mutex> lk(state_.m);
                 state_.status = std::wstring(i18n::Tr(dl ? S::StDownloading : S::StInstalling)) + L" (" + std::to_wstring(i + 1) + L"/" + std::to_wstring(n) + L"): " + u.title;
-                state_.progress = base + span * (dl ? 0.1f : 0.55f);
+                // download = first 40% of this update's share of the bar, install = the remaining 60%
+                state_.progress = base + span * (dl ? 0.4f * f : 0.4f + 0.6f * f);
             }
             Notify();
         };
@@ -356,7 +367,13 @@ void Engine::DoBackup() {
     SetStatus(S::StBackup, 0.2f);
     std::vector<InstalledDriver> snapshot;
     EnsureSnapshot(snapshot);
-    BackupResult br = CreateDriverBackup(snapshot);
+    BackupResult br = CreateDriverBackup(snapshot, {}, [this](float p) {
+        {
+            std::lock_guard<std::mutex> lk(state_.m);
+            state_.progress = 0.2f + 0.75f * p;
+        }
+        Notify();
+    });
     if (br.ok) {
         AddHistory(L"BACKUP", br.path, util::Format(L"%d packages", br.drivers), L"OK");
         SetMessage(i18n::Tr(S::BackupDone), false);
