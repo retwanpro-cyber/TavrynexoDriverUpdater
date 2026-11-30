@@ -1,1 +1,83 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  MSIX manifest for the Microsoft Store.
+  Identity values come from Partner Center > Product identity. Do not edit Name / Publisher / PublisherDisplayName:
+  the Store rejects a package whose identity differs from the reserved one.
+  The workflow replaces the Identity Version (Store rule: the 4th number must stay 0).
+-->
+<Package
+  xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:uap5="http://schemas.microsoft.com/appx/manifest/uap/windows10/5"
+  xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
+  xmlns:desktop6="http://schemas.microsoft.com/appx/manifest/desktop/windows10/6"
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+  IgnorableNamespaces="uap uap5 desktop desktop6 rescap">
 
+  <Identity
+    Name="RadwanAlmsora.TavrynexoDriveUpdater"
+    Publisher="CN=DB86E487-92CC-4FB9-BDBC-F161416E3A4E"
+    Version="1.0.0.0"
+    ProcessorArchitecture="x64" />
+
+  <Properties>
+    <DisplayName>Tavrynexo Driver Updater</DisplayName>
+    <PublisherDisplayName>Radwan Almsora</PublisherDisplayName>
+    <Logo>Assets\StoreLogo.png</Logo>
+    <!-- The app reads/writes %ProgramData%\Tavrynexo\DriverUpdater and HKLM (restore-point setting), and the scheduled
+         task (auto mode) must see the same real files: package virtualization is therefore turned off.
+         Requires the unvirtualizedResources capability below. -->
+    <desktop6:RegistryWriteVirtualization>disabled</desktop6:RegistryWriteVirtualization>
+    <desktop6:FileSystemWriteVirtualization>disabled</desktop6:FileSystemWriteVirtualization>
+  </Properties>
+
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.18362.0" MaxVersionTested="10.0.26100.0" />
+  </Dependencies>
+
+  <Resources>
+    <Resource Language="en-US" />
+    <Resource Language="ar-SA" />
+    <Resource Language="fr-FR" />
+    <Resource Language="es-ES" />
+  </Resources>
+
+  <Applications>
+    <Application Id="App" Executable="TavrynexoDriverUpdater.exe" EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements
+        DisplayName="Tavrynexo Driver Updater"
+        Description="Scan, update, back up and restore Windows device drivers safely."
+        BackgroundColor="transparent"
+        Square150x150Logo="Assets\Square150x150Logo.png"
+        Square44x44Logo="Assets\Square44x44Logo.png">
+        <uap:DefaultTile
+          Wide310x150Logo="Assets\Wide310x150Logo.png"
+          Square71x71Logo="Assets\Square71x71Logo.png"
+          Square310x310Logo="Assets\Square310x310Logo.png"
+          ShortName="Driver Updater">
+          <uap:ShowNameOnTiles>
+            <uap:ShowOn Tile="square150x150Logo" />
+            <uap:ShowOn Tile="wide310x150Logo" />
+            <uap:ShowOn Tile="square310x310Logo" />
+          </uap:ShowNameOnTiles>
+        </uap:DefaultTile>
+        <uap:SplashScreen Image="Assets\SplashScreen.png" BackgroundColor="#0F1730" />
+      </uap:VisualElements>
+      <Extensions>
+        <!-- Stable launch path (%LOCALAPPDATA%\Microsoft\WindowsApps\TavrynexoDriverUpdater.exe) for the scheduled task:
+             the real install folder contains the package version and changes with every update. -->
+        <uap5:Extension Category="windows.appExecutionAlias" Executable="TavrynexoDriverUpdater.exe" EntryPoint="Windows.FullTrustApplication">
+          <uap5:AppExecutionAlias>
+            <desktop:ExecutionAlias Alias="TavrynexoDriverUpdater.exe" />
+          </uap5:AppExecutionAlias>
+        </uap5:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+
+  <Capabilities>
+    <rescap:Capability Name="runFullTrust" />
+    <rescap:Capability Name="allowElevation" />
+    <rescap:Capability Name="unvirtualizedResources" />
+  </Capabilities>
+</Package>
