@@ -14,7 +14,7 @@
   IgnorableNamespaces="uap uap5 desktop6 rescap">
 
   <Identity
-    Name="RadwanAlmsora.TavrynexoDriveUpdater"
+    Name="RadwanAlmsora.TavrynexoDriverUpdater"
     Publisher="CN=DB86E487-92CC-4FB9-BDBC-F161416E3A4E"
     Version="1.0.0.0"
     ProcessorArchitecture="x64" />
