@@ -31,14 +31,104 @@ jobs:
           Copy-Item README.md dist/
           Get-FileHash dist/TavrynexoDriverUpdater.exe -Algorithm SHA256 | Format-List
 
-      - name: Upload artifact
+      # ---------------------------------------------------------------- MSIX (Microsoft Store) ----
+      - name: Resolve package version
+        id: ver
+        shell: pwsh
+        run: |
+          # Store rule: the 4th number must be 0. Tag v1.2.3 -> 1.2.3.0 ; any other build -> 1.0.0.0
+          $v = "1.0.0.0"
+          if ($env:GITHUB_REF -match '^refs/tags/v(\d+)\.(\d+)\.(\d+)') { $v = "$($Matches[1]).$($Matches[2]).$($Matches[3]).0" }
+          "version=$v" >> $env:GITHUB_OUTPUT
+          Write-Host "MSIX version: $v"
+
+      - name: Package MSIX
+        shell: pwsh
+        env:
+          PKG_VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+
+          # newest Windows SDK that ships makeappx + makepri
+          $kits = "${env:ProgramFiles(x86)}\Windows Kits\10\bin"
+          $sdk = Get-ChildItem $kits -Directory |
+            Where-Object { $_.Name -match '^10\.0\.\d+\.\d+$' -and (Test-Path "$($_.FullName)\x64\makeappx.exe") -and (Test-Path "$($_.FullName)\x64\makepri.exe") } |
+            Sort-Object { [version]$_.Name } -Descending | Select-Object -First 1
+          if (-not $sdk) { throw "Windows SDK tools (makeappx/makepri) not found" }
+          $bin = Join-Path $sdk.FullName "x64"
+          Write-Host "Using Windows SDK $($sdk.Name)"
+
+          # 1) package layout: exe + manifest (version stamped) + assets
+          $layout = Join-Path $PWD "msix_layout"
+          if (Test-Path $layout) { Remove-Item $layout -Recurse -Force }
+          New-Item -ItemType Directory -Path $layout | Out-Null
+          Copy-Item "build\Release\TavrynexoDriverUpdater.exe" $layout
+          Copy-Item "msix\Assets" (Join-Path $layout "Assets") -Recurse
+          $manifest = Get-Content "msix\AppxManifest.xml" -Raw
+          $manifest = $manifest -replace '(<Identity[^>]*?Version=")[^"]+(")', "`${1}$($env:PKG_VERSION)`${2}"
+          Set-Content -Path (Join-Path $layout "AppxManifest.xml") -Value $manifest -Encoding utf8
+          $id = ([xml](Get-Content (Join-Path $layout "AppxManifest.xml") -Raw)).Package.Identity
+          Write-Host "Identity: $($id.Name) | $($id.Publisher) | $($id.Version) | $($id.ProcessorArchitecture)"
+          if ($id.Version -ne $env:PKG_VERSION) { throw "Version stamping failed" }
+
+          # 2) resources.pri (scale / target-size lookup for the tile and app icons)
+          Push-Location $PWD
+          & "$bin\makepri.exe" createconfig /cf priconfig.xml /dq en-US /pv 10.0.0 /o
+          if ($LASTEXITCODE -ne 0) { throw "makepri createconfig failed" }
+          & "$bin\makepri.exe" new /pr $layout /cf priconfig.xml /mn (Join-Path $layout "AppxManifest.xml") /of (Join-Path $layout "resources.pri") /o
+          if ($LASTEXITCODE -ne 0) { throw "makepri new failed" }
+          Pop-Location
+
+          # 3) pack (unsigned: Partner Center signs the package for the Store)
+          New-Item -ItemType Directory -Path "dist\msix" -Force | Out-Null
+          $out = "dist\msix\TavrynexoDriverUpdater_$($env:PKG_VERSION)_x64.msix"
+          & "$bin\makeappx.exe" pack /d $layout /p $out /o
+          if ($LASTEXITCODE -ne 0) { throw "makeappx pack failed" }
+          Get-FileHash $out -Algorithm SHA256 | Format-List
+          "SDK_BIN=$bin" >> $env:GITHUB_ENV
+
+      # Optional: a self-signed copy for installing on your own PC to test (NOT for the Store).
+      - name: Sign test copy (self-signed)
+        continue-on-error: true
+        shell: pwsh
+        env:
+          PKG_VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Path "dist\test" -Force | Out-Null
+          $cert = New-SelfSignedCertificate -Type Custom -Subject "CN=DB86E487-92CC-4FB9-BDBC-F161416E3A4E" `
+            -KeyUsage DigitalSignature -FriendlyName "Tavrynexo Driver Updater (test)" -CertStoreLocation "Cert:\CurrentUser\My" `
+            -TextExtension @("2.5.29.37={text}1.3.6.1.5.5.7.3.3", "2.5.29.19={text}")
+          Export-Certificate -Cert $cert -FilePath "dist\test\TavrynexoDriverUpdater_TestCert.cer" | Out-Null
+          $src = "dist\msix\TavrynexoDriverUpdater_$($env:PKG_VERSION)_x64.msix"
+          $dst = "dist\test\TavrynexoDriverUpdater_$($env:PKG_VERSION)_x64_TEST-signed.msix"
+          Copy-Item $src $dst
+          & "$env:SDK_BIN\signtool.exe" sign /fd SHA256 /sha1 $cert.Thumbprint $dst
+          if ($LASTEXITCODE -ne 0) { throw "signtool failed" }
+
+      - name: Upload artifact (exe)
         uses: actions/upload-artifact@v4
         with:
           name: TavrynexoDriverUpdater
-          path: dist/
+          path: dist/TavrynexoDriverUpdater.exe
+
+      - name: Upload artifact (MSIX for Microsoft Store)
+        uses: actions/upload-artifact@v4
+        with:
+          name: TavrynexoDriverUpdater-MSIX-Store
+          path: dist/msix/*.msix
+
+      - name: Upload artifact (self-signed test MSIX)
+        if: always() && hashFiles('dist/test/*') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: TavrynexoDriverUpdater-MSIX-TEST-signed
+          path: dist/test/*
 
       - name: Publish release (tags only)
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/TavrynexoDriverUpdater.exe
+          files: |
+            dist/TavrynexoDriverUpdater.exe
+            dist/msix/*.msix
