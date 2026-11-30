@@ -152,7 +152,7 @@ LRESULT MainWindow::WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
                 busy = engine_.State().phase != Phase::Idle;
             }
             if (busy) {
-                MessageBoxW(h, i18n::Tr(S::Busy), i18n::Tr(S::AppName), MB_OK | MB_ICONINFORMATION | (rtl_ ? MB_RTLREADING | MB_RIGHT : 0));
+                MessageBoxW(h, i18n::Tr(S::OpBusy), i18n::Tr(S::AppName), MB_OK | MB_ICONINFORMATION | (rtl_ ? MB_RTLREADING | MB_RIGHT : 0));
                 return 0;
             }
             DestroyWindow(h);
@@ -466,12 +466,12 @@ void MainWindow::OnClick(const Key& k) {
             if (page_ == Page::Restore || page_ == Page::Backup) engine_.ReloadLists();
             break;
         case Id::Scan:
-            if (!engine_.StartScan()) SetUiMessage(i18n::Tr(S::Busy), true);
+            if (!engine_.StartScan()) SetUiMessage(i18n::Tr(S::OpBusy), true);
             else page_ = (page_ == Page::Overview) ? Page::Scan : page_;
             UpdateTimer();
             break;
         case Id::Update:
-            if (!engine_.StartUpdate()) SetUiMessage(i18n::Tr(S::Busy), true);
+            if (!engine_.StartUpdate()) SetUiMessage(i18n::Tr(S::OpBusy), true);
             UpdateTimer();
             break;
         case Id::SelAll:
@@ -487,7 +487,7 @@ void MainWindow::OnClick(const Key& k) {
             break;
         }
         case Id::CreateBackup:
-            if (!engine_.StartBackup()) SetUiMessage(i18n::Tr(S::Busy), true);
+            if (!engine_.StartBackup()) SetUiMessage(i18n::Tr(S::OpBusy), true);
             UpdateTimer();
             break;
         case Id::OpenBackups:
@@ -506,7 +506,7 @@ void MainWindow::OnClick(const Key& k) {
             if (path.empty()) { SetUiMessage(i18n::Tr(S::NoSelection), true); break; }
             UINT flags = MB_YESNO | MB_ICONQUESTION | (rtl_ ? (MB_RTLREADING | MB_RIGHT) : 0);
             if (MessageBoxW(hwnd_, i18n::Tr(S::ConfirmRestore), i18n::Tr(S::AppName), flags) == IDYES) {
-                if (!engine_.StartRestore(path)) SetUiMessage(i18n::Tr(S::Busy), true);
+                if (!engine_.StartRestore(path)) SetUiMessage(i18n::Tr(S::OpBusy), true);
                 UpdateTimer();
             }
             break;
