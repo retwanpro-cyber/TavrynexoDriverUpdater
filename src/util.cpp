@@ -1,4 +1,5 @@
 #include "util.h"
+#include <appmodel.h>
 #include <shlobj.h>
 #include <cstdarg>
 #include <cstdio>
@@ -62,6 +63,25 @@ std::wstring ExePath() {
     wchar_t buf[MAX_PATH * 2] = {};
     DWORD n = GetModuleFileNameW(nullptr, buf, (DWORD)(sizeof(buf) / sizeof(buf[0])));
     return std::wstring(buf, n);
+}
+
+bool IsPackaged() {
+    UINT32 len = 0;
+    return GetCurrentPackageFullName(&len, nullptr) == ERROR_INSUFFICIENT_BUFFER;
+}
+
+std::wstring LaunchPath() {
+    // The install folder of an MSIX package contains the package version and changes with every update, so a scheduled
+    // task must use the app execution alias declared in AppxManifest.xml, which is stable.
+    if (IsPackaged()) {
+        wchar_t la[MAX_PATH] = {};
+        DWORD n = GetEnvironmentVariableW(L"LOCALAPPDATA", la, MAX_PATH);
+        if (n > 0 && n < MAX_PATH) {
+            std::wstring alias = std::wstring(la, n) + L"\\Microsoft\\WindowsApps\\TavrynexoDriverUpdater.exe";
+            if (GetFileAttributesW(alias.c_str()) != INVALID_FILE_ATTRIBUTES) return alias;
+        }
+    }
+    return ExePath();
 }
 
 bool IsElevated() {

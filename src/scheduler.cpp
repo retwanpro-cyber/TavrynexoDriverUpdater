@@ -136,7 +136,7 @@ bool ApplySchedule(const Settings& s, std::wstring& error) {
     ComPtr<IExecAction> exec;
     hr = action.As(&exec);
     if (FAILED(hr)) { error = Hex(hr); return false; }
-    std::wstring exe = util::ExePath();
+    std::wstring exe = util::LaunchPath();
     exec->put_Path(BstrIn(exe));
     exec->put_Arguments(BstrIn(L"--auto"));
     size_t slash = exe.find_last_of(L'\\');

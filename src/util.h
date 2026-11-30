@@ -9,6 +9,8 @@ std::wstring Format(const wchar_t* fmt, ...);
 std::wstring DataDir();      // %ProgramData%\Tavrynexo\DriverUpdater
 std::wstring BackupsDir();   // DataDir()\Backups
 std::wstring ExePath();
+bool IsPackaged();           // true when running from an MSIX package (Microsoft Store build)
+std::wstring LaunchPath();   // path other processes (Task Scheduler) must use to start this app
 bool EnsureDir(const std::wstring& path);
 bool IsElevated();
 
