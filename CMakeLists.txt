@@ -30,4 +30,4 @@ target_compile_definitions(TavrynexoDriverUpdater PRIVATE UNICODE _UNICODE WIN32
 target_compile_options(TavrynexoDriverUpdater PRIVATE /utf-8 /W3 /EHsc /MP)
 target_link_options(TavrynexoDriverUpdater PRIVATE /MANIFESTUAC:NO)
 target_link_libraries(TavrynexoDriverUpdater PRIVATE
-    d2d1 dwrite windowscodecs dwmapi setupapi cfgmgr32 ole32 oleaut32 uuid shell32 user32 gdi32 advapi32 shlwapi bcrypt urlmon wininet)
+    d2d1 dwrite windowscodecs dwmapi setupapi cfgmgr32 newdev ole32 oleaut32 uuid shell32 user32 gdi32 advapi32 shlwapi bcrypt urlmon wininet)
