@@ -1,4 +1,5 @@
 #include "common.h"
+#include "backup.h"
 #include "engine.h"
 #include "i18n.h"
 #include "settings.h"
@@ -31,6 +32,9 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
         }
         return 0;
     }
+
+    // We are the only running instance: undo a restore-point registry change left behind by an interrupted run.
+    RecoverRestorePointRegistry();
 
     int rc = 0;
     {

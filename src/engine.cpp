@@ -266,7 +266,18 @@ void Engine::DoUpdate() {
     // 2) mandatory restore point
     SetStatus(S::StRestorePoint, 0.06f);
     std::wstring rpErr;
-    if (CreateRestorePoint(L"Tavrynexo Driver Updater", rpErr) != RestorePointResult::Ok) {
+    RestorePointResult rp = CreateRestorePoint(L"Tavrynexo Driver Updater", rpErr);
+    if (rp == RestorePointResult::ProtectionOff) {
+        // System Protection is off: turn it on for the system drive and retry once.
+        std::wstring spLog;
+        bool enabled = EnableSystemProtection(spLog);
+        AddHistory(L"SYSTEM", L"System Protection", L"-", enabled ? L"ENABLED" : L"FAILED: enable");
+        if (enabled) {
+            rpErr.clear();
+            rp = CreateRestorePoint(L"Tavrynexo Driver Updater", rpErr);
+        }
+    }
+    if (rp != RestorePointResult::Ok) {
         AddHistory(L"INSTALL", L"-", L"-", L"FAILED: restore point");
         SetMessage(i18n::Tr(S::ErrRestorePoint), true);
         ReloadLists();
@@ -303,6 +314,7 @@ void Engine::DoUpdate() {
         if (r.ok) { ++okCount; installedOk.push_back(u); }
         else ++failCount;
         reboot = reboot || r.reboot;
+        if (r.cancelled) break;   // cancel flag is global: the remaining updates would only fail immediately
     }
 
     // 4) independent signature verification of what Windows actually installed; revert anything unsigned.

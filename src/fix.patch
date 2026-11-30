@@ -1,5 +1,13 @@
---- a/src/engine.cpp	2026-11-30 00:21:31.446077372 +0000
-+++ b/src/engine.cpp	2026-11-30 00:21:31.512973466 +0000
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -30,4 +30,4 @@
+ target_compile_options(TavrynexoDriverUpdater PRIVATE /utf-8 /W3 /EHsc /MP)
+ target_link_options(TavrynexoDriverUpdater PRIVATE /MANIFESTUAC:NO)
+ target_link_libraries(TavrynexoDriverUpdater PRIVATE
+-    d2d1 dwrite windowscodecs dwmapi setupapi cfgmgr32 ole32 oleaut32 uuid shell32 user32 gdi32 advapi32 shlwapi bcrypt urlmon wininet)
++    d2d1 dwrite windowscodecs dwmapi setupapi cfgmgr32 newdev ole32 oleaut32 uuid shell32 user32 gdi32 advapi32 shlwapi bcrypt urlmon wininet)
+--- a/src/engine.cpp
++++ b/src/engine.cpp
 @@ -244,9 +244,18 @@
      SetStatus(S::StBackup, 0.02f);
      std::vector<InstalledDriver> snapshot;
@@ -21,16 +29,27 @@
          SetMessage(i18n::Tr(S::ErrBackup), true);
          ReloadLists();
          Notify();
-@@ -257,7 +266,7 @@
+@@ -257,7 +266,18 @@
      // 2) mandatory restore point
      SetStatus(S::StRestorePoint, 0.06f);
      std::wstring rpErr;
 -    if (!CreateRestorePoint(L"Tavrynexo Driver Updater", rpErr)) {
-+    if (CreateRestorePoint(L"Tavrynexo Driver Updater", rpErr) != RestorePointResult::Ok) {
++    RestorePointResult rp = CreateRestorePoint(L"Tavrynexo Driver Updater", rpErr);
++    if (rp == RestorePointResult::ProtectionOff) {
++        // System Protection is off: turn it on for the system drive and retry once.
++        std::wstring spLog;
++        bool enabled = EnableSystemProtection(spLog);
++        AddHistory(L"SYSTEM", L"System Protection", L"-", enabled ? L"ENABLED" : L"FAILED: enable");
++        if (enabled) {
++            rpErr.clear();
++            rp = CreateRestorePoint(L"Tavrynexo Driver Updater", rpErr);
++        }
++    }
++    if (rp != RestorePointResult::Ok) {
          AddHistory(L"INSTALL", L"-", L"-", L"FAILED: restore point");
          SetMessage(i18n::Tr(S::ErrRestorePoint), true);
          ReloadLists();
-@@ -275,14 +284,16 @@
+@@ -275,14 +295,16 @@
      const size_t n = chosen.size();
      for (size_t i = 0; i < n; ++i) {
          const AvailableUpdate& u = chosen[i];
@@ -50,7 +69,15 @@
              }
              Notify();
          };
-@@ -356,7 +367,13 @@
+@@ -292,6 +314,7 @@
+         if (r.ok) { ++okCount; installedOk.push_back(u); }
+         else ++failCount;
+         reboot = reboot || r.reboot;
++        if (r.cancelled) break;   // cancel flag is global: the remaining updates would only fail immediately
+     }
+ 
+     // 4) independent signature verification of what Windows actually installed; revert anything unsigned.
+@@ -356,7 +379,13 @@
      SetStatus(S::StBackup, 0.2f);
      std::vector<InstalledDriver> snapshot;
      EnsureSnapshot(snapshot);
@@ -65,8 +92,8 @@
      if (br.ok) {
          AddHistory(L"BACKUP", br.path, util::Format(L"%d packages", br.drivers), L"OK");
          SetMessage(i18n::Tr(S::BackupDone), false);
---- a/src/ui.cpp	2026-11-30 00:21:31.447183104 +0000
-+++ b/src/ui.cpp	2026-11-30 00:21:31.513507390 +0000
+--- a/src/ui.cpp
++++ b/src/ui.cpp
 @@ -4,6 +4,7 @@
  #include "scheduler.h"
  #include "util.h"
@@ -90,3 +117,21 @@
              break;
          }
          case Id::OpenWU:
+--- a/src/main.cpp
++++ b/src/main.cpp
+@@ -1,4 +1,5 @@
+ #include "common.h"
++#include "backup.h"
+ #include "engine.h"
+ #include "i18n.h"
+ #include "settings.h"
+@@ -32,6 +33,9 @@
+         return 0;
+     }
+ 
++    // We are the only running instance: undo a restore-point registry change left behind by an interrupted run.
++    RecoverRestorePointRegistry();
++
+     int rc = 0;
+     {
+         Engine engine(settings);
