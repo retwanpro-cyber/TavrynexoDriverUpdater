@@ -13,7 +13,12 @@ bool EnsureDir(const std::wstring& path);
 bool IsElevated();
 
 // Runs a command line hidden, optionally capturing stdout+stderr. Returns exit code, or -1 on failure to start.
-int RunProcess(const std::wstring& cmdLine, std::wstring* output = nullptr, DWORD timeoutMs = 900000);
+// If `cancellable`, the process is terminated as soon as the global cancel flag is raised.
+int RunProcess(const std::wstring& cmdLine, std::wstring* output = nullptr, DWORD timeoutMs = 900000, bool cancellable = false);
+
+// Global cooperative cancel flag for the running job (set by the UI "Cancel" button).
+std::atomic<bool>& CancelFlag();
+inline bool Cancelled() { return CancelFlag().load(); }
 
 std::wstring Now();          // yyyy-MM-dd HH:mm:ss
 std::wstring NowStamp();     // yyyyMMdd_HHmmss

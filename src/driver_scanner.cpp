@@ -86,6 +86,7 @@ std::vector<InstalledDriver> ScanInstalledDrivers(const std::function<void(float
     while (SetupDiEnumDeviceInfo(h, total, &d)) ++total;
 
     for (DWORD i = 0; i < total; ++i) {
+        if (util::Cancelled()) break;
         d.cbSize = sizeof(d);
         if (!SetupDiEnumDeviceInfo(h, i, &d)) continue;
         if (progress && (i % 8 == 0)) progress(total ? (float)i / (float)total : 1.0f);

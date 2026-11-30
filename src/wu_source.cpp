@@ -29,6 +29,12 @@ private:
 
 std::wstring HrText(HRESULT hr) { return util::Format(L"0x%08X", (unsigned)hr); }
 
+double DecToMB(const DECIMAL& d) {
+    double v = 0;
+    if (FAILED(VarR8FromDec(&d, &v))) return 0;
+    return v / 1048576.0;
+}
+
 class WindowsUpdateSource : public IDriverSource {
 public:
     const wchar_t* Name() const override { return L"Windows Update"; }
@@ -46,8 +52,28 @@ public:
         ComPtr<IUpdateSearcher2> searcher2;
         if (SUCCEEDED(searcher.As(&searcher2)) && searcher2) searcher2->put_IncludePotentiallySupersededUpdates(VARIANT_TRUE);
 
+        const wchar_t* criteria = L"IsInstalled=0 and Type='Driver' and IsHidden=0";
         ComPtr<ISearchResult> sr;
-        hr = searcher->Search(BstrIn(L"IsInstalled=0 and Type='Driver' and IsHidden=0"), sr.GetAddressOf());
+
+        // Asynchronous search (polled) so that it can be cancelled; falls back to the synchronous call.
+        ComPtr<ISearchJob> job;
+        VARIANT state;
+        VariantInit(&state);
+        hr = searcher->BeginSearch(BstrIn(criteria), nullptr, state, job.GetAddressOf());
+        if (SUCCEEDED(hr) && job) {
+            for (;;) {
+                VARIANT_BOOL done = VARIANT_FALSE;
+                job->get_IsCompleted(&done);
+                if (done) break;
+                if (util::Cancelled()) job->RequestAbort();
+                Sleep(150);
+            }
+            hr = searcher->EndSearch(job.Get(), sr.GetAddressOf());
+            job->CleanUp();
+            if (util::Cancelled()) { error = L"Cancelled"; return false; }
+        } else {
+            hr = searcher->Search(BstrIn(criteria), sr.GetAddressOf());
+        }
         if (FAILED(hr) || !sr) { error = L"Search " + HrText(hr); util::Log(error); return false; }
 
         ComPtr<IUpdateCollection> coll;
@@ -75,8 +101,7 @@ public:
             if (u.id.empty()) continue;
 
             DECIMAL dec = {};
-            double bytes = 0;
-            if (SUCCEEDED(up->get_MaxDownloadSize(&dec)) && SUCCEEDED(VarR8FromDec(&dec, &bytes))) u.sizeMB = bytes / 1048576.0;
+            if (SUCCEEDED(up->get_MaxDownloadSize(&dec))) u.sizeMB = DecToMB(dec);
 
             if (SUCCEEDED(drv->get_DriverClass(b.put()))) u.devClass = b.str();
             if (SUCCEEDED(drv->get_DriverManufacturer(b.put()))) u.manufacturer = b.str();
@@ -95,7 +120,7 @@ public:
         return true;
     }
 
-    InstallResult Install(const AvailableUpdate& u, const std::function<void(Stage)>& onStage) override {
+    InstallResult Install(const AvailableUpdate& u, const std::function<void(const Progress&)>& onProgress) override {
         InstallResult r;
         std::wstring err;
         auto it = cache_.find(u.id);
@@ -118,13 +143,41 @@ public:
         LONG idx = 0;
         coll->Add(up, &idx);
 
-        if (onStage) onStage(Stage::Downloading);
+        // ---- download (real progress, cancellable) ----
+        if (onProgress) onProgress({Stage::Downloading, 0.0f, 0, u.sizeMB});
         ComPtr<IUpdateDownloader> dl;
         hr = session_->CreateUpdateDownloader(dl.GetAddressOf());
         if (FAILED(hr) || !dl) { r.message = L"CreateUpdateDownloader " + HrText(hr); return r; }
         dl->put_Updates(coll.Get());
+
         ComPtr<IDownloadResult> dres;
-        hr = dl->Download(dres.GetAddressOf());
+        ComPtr<IDownloadJob> djob;
+        VARIANT state;
+        VariantInit(&state);
+        hr = dl->BeginDownload(nullptr, nullptr, state, djob.GetAddressOf());
+        if (SUCCEEDED(hr) && djob) {
+            for (;;) {
+                VARIANT_BOOL done = VARIANT_FALSE;
+                djob->get_IsCompleted(&done);
+                ComPtr<IDownloadProgress> prog;
+                if (SUCCEEDED(djob->GetProgress(prog.GetAddressOf())) && prog) {
+                    LONG pct = 0;
+                    DECIMAL total = {}, got = {};
+                    prog->get_PercentComplete(&pct);
+                    prog->get_TotalBytesToDownload(&total);
+                    prog->get_TotalBytesDownloaded(&got);
+                    if (onProgress) onProgress({Stage::Downloading, (float)pct / 100.0f, DecToMB(got), DecToMB(total)});
+                }
+                if (done) break;
+                if (util::Cancelled()) djob->RequestAbort();
+                Sleep(200);
+            }
+            hr = dl->EndDownload(djob.Get(), dres.GetAddressOf());
+            djob->CleanUp();
+        } else {
+            hr = dl->Download(dres.GetAddressOf());   // fallback: synchronous
+        }
+        if (util::Cancelled()) { r.cancelled = true; r.message = L"Cancelled"; return r; }
         OperationResultCode rc = orcNotStarted;
         if (SUCCEEDED(hr) && dres) dres->get_ResultCode(&rc);
         if (FAILED(hr) || (rc != orcSucceeded && rc != orcSucceededWithErrors)) {
@@ -133,14 +186,36 @@ public:
             return r;
         }
 
-        if (onStage) onStage(Stage::Installing);
+        // ---- install (not abortable once started: a half-installed driver is worse than a finished one) ----
+        if (util::Cancelled()) { r.cancelled = true; r.message = L"Cancelled"; return r; }
+        if (onProgress) onProgress({Stage::Installing, 0.0f, 0, 0});
         ComPtr<IUpdateInstaller> inst;
         hr = session_->CreateUpdateInstaller(inst.GetAddressOf());
         if (FAILED(hr) || !inst) { r.message = L"CreateUpdateInstaller " + HrText(hr); return r; }
         inst->put_Updates(coll.Get());
         inst->put_AllowSourcePrompts(VARIANT_FALSE);
+
         ComPtr<IInstallationResult> ires;
-        hr = inst->Install(ires.GetAddressOf());
+        ComPtr<IInstallationJob> ijob;
+        hr = inst->BeginInstall(nullptr, nullptr, state, ijob.GetAddressOf());
+        if (SUCCEEDED(hr) && ijob) {
+            for (;;) {
+                VARIANT_BOOL done = VARIANT_FALSE;
+                ijob->get_IsCompleted(&done);
+                ComPtr<IInstallationProgress> prog;
+                if (SUCCEEDED(ijob->GetProgress(prog.GetAddressOf())) && prog) {
+                    LONG pct = 0;
+                    prog->get_PercentComplete(&pct);
+                    if (onProgress) onProgress({Stage::Installing, (float)pct / 100.0f, 0, 0});
+                }
+                if (done) break;
+                Sleep(200);
+            }
+            hr = inst->EndInstall(ijob.Get(), ires.GetAddressOf());
+            ijob->CleanUp();
+        } else {
+            hr = inst->Install(ires.GetAddressOf());   // fallback: synchronous
+        }
         if (FAILED(hr) || !ires) { r.message = L"Install " + HrText(hr); util::Log(L"Install failed for " + u.title + L" " + HrText(hr)); return r; }
 
         rc = orcNotStarted;

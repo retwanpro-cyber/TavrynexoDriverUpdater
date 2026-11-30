@@ -74,7 +74,12 @@ bool IsElevated() {
     return ok && te.TokenIsElevated;
 }
 
-int RunProcess(const std::wstring& cmdLine, std::wstring* output, DWORD timeoutMs) {
+std::atomic<bool>& CancelFlag() {
+    static std::atomic<bool> flag{false};
+    return flag;
+}
+
+int RunProcess(const std::wstring& cmdLine, std::wstring* output, DWORD timeoutMs, bool cancellable) {
     SECURITY_ATTRIBUTES sa = {sizeof(sa), nullptr, TRUE};
     HANDLE rd = nullptr, wr = nullptr;
     if (!CreatePipe(&rd, &wr, &sa, 0)) return -1;
@@ -98,6 +103,18 @@ int RunProcess(const std::wstring& cmdLine, std::wstring* output, DWORD timeoutM
         return -1;
     }
 
+    std::atomic<bool> finished{false};
+    std::thread watcher;
+    if (cancellable) {
+        HANDLE proc = pi.hProcess;
+        watcher = std::thread([&finished, proc]() {
+            while (!finished.load()) {
+                if (Cancelled()) { TerminateProcess(proc, 1); break; }
+                Sleep(100);
+            }
+        });
+    }
+
     std::string raw;
     char buf[4096];
     DWORD got = 0;
@@ -108,6 +125,8 @@ int RunProcess(const std::wstring& cmdLine, std::wstring* output, DWORD timeoutM
     DWORD code = (DWORD)-1;
     if (wait == WAIT_TIMEOUT) TerminateProcess(pi.hProcess, 1);
     else GetExitCodeProcess(pi.hProcess, &code);
+    finished = true;
+    if (watcher.joinable()) watcher.join();
     CloseHandle(pi.hThread);
     CloseHandle(pi.hProcess);
 

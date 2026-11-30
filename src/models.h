@@ -28,3 +28,33 @@ struct BackupInfo {
 struct HistoryEntry {
     std::wstring when, kind, title, detail, result;
 };
+
+// One device -> driver mapping saved inside a backup (snapshot.tsv).
+struct SnapshotEntry {
+    std::wstring instanceId, infName, version, name, devClass;
+};
+
+// A row of the "drivers in backup" list (snapshot entry compared with what is installed now).
+struct RestoreItem {
+    SnapshotEntry e;
+    std::wstring curInf, curVersion;
+    bool changed = false;       // current driver differs from the backed-up one
+    bool selected = false;
+};
+
+struct SchedulerStatus {
+    bool exists = false;
+    bool enabled = false;
+    bool hasRun = false;
+    std::wstring next, last;
+    long lastResult = 0;
+};
+
+// Result of the last unattended (scheduled) run, stored in autorun.ini.
+struct AutoRunInfo {
+    bool valid = false;
+    bool seen = true;
+    bool reboot = false;
+    int action = 0, found = 0, installed = 0, failed = 0;
+    std::wstring time, error;
+};

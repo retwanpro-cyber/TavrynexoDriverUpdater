@@ -93,6 +93,7 @@ enum class S {
     ResOk,
     ResFailed,
     RepairsDevice,
+    OpBusy,
     Count_
 };
 

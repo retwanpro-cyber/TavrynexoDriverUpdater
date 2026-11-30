@@ -92,6 +92,7 @@ const Row kRows[] = {
     {S::ResOk, L"OK", L"نجح", L"Réussi", L"Correcto"},
     {S::ResFailed, L"Failed", L"فشل", L"Échec", L"Fallido"},
     {S::RepairsDevice, L"repairs a device", L"يُصلح جهازاً", L"répare un périphérique", L"repara un dispositivo"},
+    {S::OpBusy, L"Another operation is running.", L"هناك عملية أخرى قيد التنفيذ.", L"Une autre opération est en cours.", L"Hay otra operación en curso."},
 };
 
 const wchar_t* g_table[(int)S::Count_][4] = {};

@@ -57,12 +57,38 @@ bool Sha256File(const std::wstring& path, std::wstring& hex) {
     return true;
 }
 
-bool Download(const std::wstring& url, const std::wstring& dest) {
+// Progress + cancel hook for URLDownloadToFile.
+class DownloadCallback : public IBindStatusCallback {
+public:
+    std::function<void(ULONG, ULONG)> onProgress;
+    STDMETHODIMP QueryInterface(REFIID riid, void** ppv) override {
+        if (riid == IID_IUnknown || riid == IID_IBindStatusCallback) { *ppv = static_cast<IBindStatusCallback*>(this); return S_OK; }
+        *ppv = nullptr;
+        return E_NOINTERFACE;
+    }
+    STDMETHODIMP_(ULONG) AddRef() override { return 1; }
+    STDMETHODIMP_(ULONG) Release() override { return 1; }
+    STDMETHODIMP OnStartBinding(DWORD, IBinding*) override { return S_OK; }
+    STDMETHODIMP GetPriority(LONG*) override { return E_NOTIMPL; }
+    STDMETHODIMP OnLowResource(DWORD) override { return S_OK; }
+    STDMETHODIMP OnProgress(ULONG done, ULONG total, ULONG, LPCWSTR) override {
+        if (onProgress) onProgress(done, total);
+        return util::Cancelled() ? E_ABORT : S_OK;
+    }
+    STDMETHODIMP OnStopBinding(HRESULT, LPCWSTR) override { return S_OK; }
+    STDMETHODIMP GetBindInfo(DWORD*, BINDINFO*) override { return E_NOTIMPL; }
+    STDMETHODIMP OnDataAvailable(DWORD, DWORD, FORMATETC*, STGMEDIUM*) override { return E_NOTIMPL; }
+    STDMETHODIMP OnObjectAvailable(REFIID, IUnknown*) override { return E_NOTIMPL; }
+};
+
+bool Download(const std::wstring& url, const std::wstring& dest, const std::function<void(ULONG, ULONG)>& onProgress = nullptr) {
     if (IsLocal(url)) return CopyFileW(url.c_str(), dest.c_str(), FALSE) != FALSE;
     if (!IsHttps(url)) return false;   // HTTPS only
     DeleteUrlCacheEntryW(url.c_str());
     DeleteFileW(dest.c_str());
-    HRESULT hr = URLDownloadToFileW(nullptr, url.c_str(), dest.c_str(), 0, nullptr);
+    DownloadCallback cb;
+    cb.onProgress = onProgress;
+    HRESULT hr = URLDownloadToFileW(nullptr, url.c_str(), dest.c_str(), 0, &cb);
     if (FAILED(hr)) util::Log(util::Format(L"Download failed 0x%08X: %s", (unsigned)hr, url.c_str()));
     return SUCCEEDED(hr);
 }
@@ -172,7 +198,7 @@ public:
         return true;
     }
 
-    InstallResult Install(const AvailableUpdate& u, const std::function<void(Stage)>& onStage) override {
+    InstallResult Install(const AvailableUpdate& u, const std::function<void(const Progress&)>& onProgress) override {
         InstallResult r;
         auto it = entries_.find(u.id);
         if (it == entries_.end()) { r.message = L"Update is no longer available. Scan again."; return r; }
@@ -183,8 +209,15 @@ public:
         util::EnsureDir(extract);
         std::wstring pkg = base + (e.type == L"cab" ? L"\\package.cab" : L"\\package.zip");
 
-        if (onStage) onStage(Stage::Downloading);
-        if (!Download(e.url, pkg)) { r.message = L"Download failed"; Cleanup(base); return r; }
+        auto report = [&](Stage st, float f, double done, double total) { if (onProgress) onProgress({st, f, done, total}); };
+        report(Stage::Downloading, 0.0f, 0, e.sizeMB);
+        bool dlOk = Download(e.url, pkg, [&](ULONG done, ULONG total) {
+            float f = total ? (float)done / (float)total : 0.0f;
+            double totalMB = total ? total / 1048576.0 : e.sizeMB;
+            report(Stage::Downloading, f, done / 1048576.0, totalMB);
+        });
+        if (util::Cancelled()) { Cleanup(base); r.cancelled = true; r.message = L"Cancelled"; return r; }
+        if (!dlOk) { r.message = L"Download failed"; Cleanup(base); return r; }
 
         std::wstring hash;
         if (!Sha256File(pkg, hash) || hash != e.sha256) {
@@ -194,11 +227,13 @@ public:
             return r;
         }
 
-        if (onStage) onStage(Stage::Installing);
+        report(Stage::Installing, 0.1f, 0, 0);
         std::wstring out;
-        int xc = (e.type == L"cab") ? util::RunProcess(L"expand.exe \"" + pkg + L"\" -F:* \"" + extract + L"\"", &out, 600000)
-                                    : util::RunProcess(L"tar.exe -xf \"" + pkg + L"\" -C \"" + extract + L"\"", &out, 600000);
+        int xc = (e.type == L"cab") ? util::RunProcess(L"expand.exe \"" + pkg + L"\" -F:* \"" + extract + L"\"", &out, 600000, true)
+                                    : util::RunProcess(L"tar.exe -xf \"" + pkg + L"\" -C \"" + extract + L"\"", &out, 600000, true);
+        if (util::Cancelled()) { Cleanup(base); r.cancelled = true; r.message = L"Cancelled"; return r; }
         if (xc != 0) { r.message = L"Extraction failed"; util::Log(L"extract: " + out); Cleanup(base); return r; }
+        report(Stage::Installing, 0.4f, 0, 0);
 
         std::vector<std::wstring> infs;
         FindInfs(extract, infs);
@@ -217,6 +252,7 @@ public:
             signers.insert(si.signer);
         }
 
+        report(Stage::Installing, 0.6f, 0, 0);
         int code = util::RunProcess(L"pnputil.exe /add-driver \"" + extract + L"\\*.inf\" /subdirs /install", &out, 1800000);
         util::Log(util::Format(L"pnputil add-driver exit=%d", code));
         Cleanup(base);

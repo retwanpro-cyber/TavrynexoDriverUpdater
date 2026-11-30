@@ -29,9 +29,9 @@ public:
         return anyOk;
     }
 
-    InstallResult Install(const AvailableUpdate& u, const std::function<void(Stage)>& onStage) override {
+    InstallResult Install(const AvailableUpdate& u, const std::function<void(const Progress&)>& onProgress) override {
         for (auto& s : sources_)
-            if (u.source == s->Name()) return s->Install(u, onStage);
+            if (u.source == s->Name()) return s->Install(u, onProgress);
         InstallResult r;
         r.message = L"Unknown update source";
         return r;
